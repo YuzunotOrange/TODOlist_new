@@ -140,8 +140,26 @@ textarea {
   padding: 1.2rem 0 1.55rem;
 }
 
-.nav-action {
-  width: 100%;
+.side-nav .nav-action {
+  width: calc(100% - 3.1rem);
+  min-height: 3.1rem;
+  margin: 0 1.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 0 1.1rem;
+  font-size: 0.92rem;
+}
+
+.nav-actions {
+  gap: 0.7rem;
+}
+
+.side-nav .signout-action {
+  border-color: rgba(255, 73, 66, 0.85);
+  color: #ff4942;
+}
+
+.nav-icon svg {
+  display: block;
 }
 
 .outline-action,
@@ -279,12 +297,6 @@ textarea {
   justify-self: center;
 }
 
-.main-tray .physical-scene,
-.login-tray .physical-scene,
-.profile-tray .physical-scene {
-  inset: -0.5rem;
-}
-
 .receipt-paper,
 .auth-receipt,
 .registry-paper,
@@ -307,24 +319,6 @@ textarea {
     0 1.4rem 2.2rem rgba(43, 38, 34, 0.24);
 }
 
-.physical-scene {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.physical-scene canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.metal-tray > :not(.physical-scene),
-.ledger > :not(.physical-scene) {
-  position: relative;
-  z-index: 1;
-}
 
 .receipt-paper {
   width: min(100%, 34rem);
@@ -393,7 +387,14 @@ textarea {
 }
 
 .task-row {
-  grid-template-columns: 1.4rem 1fr 5.2rem;
+  grid-template-columns: 1.4rem 1fr 1rem 5.2rem;
+}
+
+.rollover-mark {
+  min-width: 1rem;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
 }
 
 .task-row input[type="checkbox"],
@@ -494,30 +495,52 @@ textarea {
   pointer-events: none;
 }
 
-.approval-motion .receipt-paper {
+.approval-motion .motion-paper {
   position: absolute;
+  display: grid;
   width: min(72%, 31rem);
+  place-items: center;
+}
+
+.approval-motion .receipt-paper {
+  position: relative;
+  width: 100%;
   min-height: 35rem;
   transform: rotate(-1deg);
 }
 
-.approval-motion.phase-stamp .receipt-paper {
+.approval-motion .bundle-layer {
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+  box-shadow: 0 0.35rem 0.8rem rgba(43, 38, 34, 0.2);
+}
+
+.approval-motion .bundle-layer.layer-1 {
+  transform: translate(0.45rem, 0.5rem) rotate(0.9deg);
+}
+
+.approval-motion .bundle-layer.layer-2 {
+  transform: translate(-0.35rem, 1rem) rotate(-1.3deg);
+}
+
+.approval-motion.phase-stamp .motion-paper {
   animation: receipt-selected 100ms ease both;
 }
 
-.approval-motion.phase-lift .receipt-paper {
+.approval-motion.phase-lift .motion-paper {
   animation: receipt-lift 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.approval-motion.phase-travel .receipt-paper {
+.approval-motion.phase-travel .motion-paper {
   animation: receipt-travel 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.approval-motion.phase-pierce .receipt-paper {
+.approval-motion.phase-pierce .motion-paper {
   animation: receipt-pierce 150ms cubic-bezier(0.55, 0, 1, 0.45) both;
 }
 
-.approval-motion.phase-settle .receipt-paper {
+.approval-motion.phase-settle .motion-paper {
   animation: receipt-settle 450ms cubic-bezier(0, 0.55, 0.45, 1) both;
 }
 
@@ -600,28 +623,61 @@ textarea {
 
 .spindle-sheet {
   position: absolute;
-  left: 3rem;
-  top: calc(3.4rem + var(--i) * 0.55rem);
+  left: 2.6rem;
+  top: calc(2.6rem + var(--i) * 0.55rem);
   display: grid;
-  width: 11rem;
-  height: 8.5rem;
-  place-items: center;
+  width: 12rem;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.85rem 0.9rem 0.75rem;
   background: var(--paper);
+  font-size: 0.6rem;
   box-shadow: 0 0.4rem 0.8rem rgba(0, 0, 0, 0.18);
   transform: rotate(calc(-8deg + var(--i) * 3deg));
 }
 
 .spindle-sheet strong {
   font-family: var(--sans);
-  letter-spacing: 0.18em;
+  font-size: 0.98rem;
+  letter-spacing: 0.2em;
+}
+
+.spindle-sheet small {
+  font-size: 0.52rem;
+  letter-spacing: 0.28em;
+}
+
+.spindle-sheet dl {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr;
+  gap: 0.24rem 0.6rem;
+  border-top: 1px dashed rgba(43, 38, 34, 0.55);
+  margin: 0.4rem 0 0.3rem;
+  padding-top: 0.45rem;
+}
+
+.spindle-sheet dd {
+  margin: 0;
+  text-align: right;
 }
 
 .spindle-sheet em {
-  border: 1px solid var(--manual);
-  padding: 0.1rem 0.35rem;
+  border: 1.5px solid var(--manual);
+  margin-top: 0.2rem;
+  padding: 0.14rem 0.5rem;
   color: var(--manual);
+  font-family: var(--sans);
+  font-size: 0.72rem;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  transform: rotate(-1.5deg);
+}
+
+.spindle-sheet em.auto {
+  border-color: var(--auto);
+  color: var(--auto);
 }
 
 .future-stack {
@@ -631,9 +687,15 @@ textarea {
   text-align: center;
 }
 
-.month-paper {
+.month-zone {
+  display: grid;
   align-self: center;
   width: min(100%, 29rem);
+  gap: 1.6rem;
+}
+
+.month-paper {
+  width: 100%;
   padding: 2.4rem 2rem;
   transform: rotateX(4deg) rotateZ(-1deg);
   transform-origin: 50% 58%;
@@ -673,6 +735,34 @@ textarea {
   display: flex;
   gap: 1rem;
   margin-top: 1.5rem;
+}
+
+.month-actions {
+  justify-content: space-between;
+}
+
+.month-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.12em;
+}
+
+.month-actions .month-nav {
+  border: 1px solid rgba(43, 38, 34, 0.4);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 0.3rem 0.6rem rgba(43, 38, 34, 0.12);
+}
+
+.month-actions .view-receipt {
+  background: var(--nav);
+  color: var(--paper);
+}
+
+.month-actions .view-receipt svg {
+  display: block;
 }
 
 .archive-grid {
@@ -810,6 +900,17 @@ textarea {
   left: -2.8rem;
   color: var(--manual);
   font-weight: 700;
+}
+
+.milestone-row.now::after {
+  position: absolute;
+  right: 0;
+  bottom: -0.35rem;
+  left: -0.4rem;
+  height: 1.5px;
+  background: var(--manual);
+  content: "";
+  opacity: 0.85;
 }
 
 .paper-link {
@@ -968,6 +1069,16 @@ textarea {
   padding: 0;
 }
 
+.tz-row {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.tz-offset {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
 .pref-line p {
   margin: 0;
 }
@@ -1049,13 +1160,16 @@ textarea {
   letter-spacing: 0.09em;
 }
 
-.dialog-backdrop {
+/* Modeless anchor: the confirmation floats over the stage while the receipt
+   underneath stays editable (spec: "Editing remains possible while open"). */
+.dialog-anchor {
   position: fixed;
   inset: 0;
   z-index: 10;
   display: grid;
-  place-items: center;
-  background: rgba(17, 22, 21, 0.34);
+  place-items: start center;
+  padding-top: 7vh;
+  pointer-events: none;
 }
 
 .approval-dialog {
@@ -1063,6 +1177,14 @@ textarea {
   background: var(--paper);
   box-shadow: 0 1.8rem 3rem rgba(0, 0, 0, 0.32);
   padding: 2.4rem;
+  pointer-events: auto;
+}
+
+/* ANIMATION_DETAILS §4: short 160–220 ms paper-like reveal, no camera motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .approval-dialog {
+    animation: paper-slide-in 200ms cubic-bezier(0, 0.55, 0.45, 1) both;
+  }
 }
 
 .approval-dialog h2 {
@@ -1143,7 +1265,7 @@ textarea {
   }
 
   .task-row {
-    grid-template-columns: 1.3rem 1fr 4.7rem;
+    grid-template-columns: 1.3rem 1fr 1rem 4.7rem;
   }
 
   .review-button {
@@ -1255,6 +1377,74 @@ textarea {
 
   .approved .stamp {
     animation: stamp-down 220ms ease both;
+  }
+
+  /* ANIMATION_DETAILS §5: Month sheet rotates/scrolls like a paper dial (450–650 ms). */
+  .month-paper {
+    animation: dial-turn 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* ANIMATION_DETAILS §7: ledger page turn — lift, bend around vertical axis, land. */
+  .ledger-page.left-page {
+    transform-origin: 100% 50%;
+    animation: page-turn-left 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ledger-page.second-page {
+    transform-origin: 0% 50%;
+    animation: page-turn-right 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* ANIMATION_DETAILS §8: encouragement paper slides into the tray (300–420 ms). */
+  .encouragement-paper {
+    animation: paper-slide-in 380ms cubic-bezier(0, 0.55, 0.45, 1) both;
+  }
+
+  .empty-future,
+  .no-receipt {
+    animation: float-in 280ms ease both;
+  }
+}
+
+@keyframes dial-turn {
+  from {
+    opacity: 0.35;
+    transform: rotateX(24deg) rotateZ(-1deg) translateY(-1.4rem);
+  }
+  to {
+    transform: rotateX(4deg) rotateZ(-1deg) translateY(0);
+  }
+}
+
+@keyframes page-turn-left {
+  from {
+    opacity: 0.2;
+    transform: skewY(-1deg) rotateY(-26deg);
+    box-shadow: -1.5rem 0.8rem 2rem rgba(0, 0, 0, 0.18);
+  }
+  to {
+    transform: skewY(-1deg) rotateY(0deg);
+  }
+}
+
+@keyframes page-turn-right {
+  from {
+    opacity: 0.2;
+    transform: skewY(1deg) rotateY(26deg);
+    box-shadow: 1.5rem 0.8rem 2rem rgba(0, 0, 0, 0.18);
+  }
+  to {
+    transform: skewY(1deg) rotateY(0deg);
+  }
+}
+
+@keyframes paper-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(2.2rem) rotate(-0.6deg);
+  }
+  to {
+    transform: translateY(0) rotate(0deg);
   }
 }
 

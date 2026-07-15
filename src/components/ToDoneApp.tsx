@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { ChangeEvent, useEffect, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import {
   AppState,
   Milestone,
@@ -8,26 +8,31 @@ import {
   Screen,
   Task,
   approveReceipt,
+  approveStaleReceipts,
+  completeInterruptedAnimations,
   createMilestone,
   createReceipt,
   createTask,
   ensureActiveReceipt,
   getActiveReceipt,
   initialState,
+  pruneEmptyFutureReceipts,
   setReceiptAnimationState,
+  staleReceipts,
   visibleFutureReceipts,
 } from "@/lib/domain";
 import {
   compareDateKeys,
   daysInMonth,
   displayDate,
+  isValidTimeZone,
   keyForMonthDay,
   monthLabel,
   todayKey,
+  utcOffsetLabel,
   weekdayForKey,
 } from "@/lib/date";
 import { loadState, saveState } from "@/lib/storage";
-import { PhysicalScene } from "./PhysicalScene";
 
 const SCREENS: Screen[] = ["today", "archive", "roadmap", "profile"];
 
@@ -35,6 +40,7 @@ type ApprovalPhase = "stamp" | "lift" | "travel" | "pierce" | "settle";
 
 type ApprovalMotion = {
   receipt: Receipt;
+  receiptIds: string[];
   kind: "manual" | "automatic";
   phase: ApprovalPhase;
 };
@@ -48,10 +54,21 @@ export function ToDoneApp() {
   const [passcode, setPasscode] = useState("");
   const [dragTaskId, setDragTaskId] = useState<string | null>(null);
   const [approvalMotion, setApprovalMotion] = useState<ApprovalMotion | null>(null);
+  const [dateChangeOpen, setDateChangeOpen] = useState(false);
+  const [clock, setClock] = useState(0);
+  const autoApproveAtRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setState(loadState());
+    // Receipts left unapproved while the app was closed are finalized on load
+    // (automatic approval). Sequences interrupted mid-play are marked done and
+    // never replayed; not-yet-started ones stay queued for the next Today visit.
+    setState(completeInterruptedAnimations(approveStaleReceipts(loadState())));
     setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    const handle = window.setInterval(() => setClock((value) => value + 1), 30_000);
+    return () => window.clearInterval(handle);
   }, []);
 
   useEffect(() => {
@@ -72,6 +89,48 @@ export function ToDoneApp() {
   const approveEnabled =
     screen === "today" && Boolean(activeReceipt?.tasks.some((task) => task.body.trim() !== ""));
   const motionLocked = Boolean(approvalMotion);
+  const staleCount = hydrated && state.session.signedIn ? staleReceipts(state).length : 0;
+
+  useEffect(() => {
+    // Midnight crossed while the app is open: ask first, auto-approve 30
+    // minutes later if the user defers or does not answer.
+    if (staleCount === 0) {
+      setDateChangeOpen(false);
+      autoApproveAtRef.current = null;
+      return;
+    }
+    if (autoApproveAtRef.current !== null) {
+      if (Date.now() >= autoApproveAtRef.current) {
+        autoApproveAtRef.current = null;
+        setDateChangeOpen(false);
+        commit(approveStaleReceipts);
+      }
+      return;
+    }
+    setDateChangeOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staleCount, clock]);
+
+  useEffect(() => {
+    // ANIMATION_DETAILS §3/§10: automatic approvals queue their visual event and
+    // play it on the next safe Today visit — multiple pending receipts spike
+    // together as one compressed bundle.
+    if (!hydrated || screen !== "today" || approvalMotion || approvalOpen || dateChangeOpen) return;
+    const pending = state.receipts.filter(
+      (receipt) => receipt.approvedAt && receipt.pendingAnimation && receipt.animationState === "not_started",
+    );
+    if (pending.length === 0) return;
+    const ids = pending.map((receipt) => receipt.id);
+    const top = pending[pending.length - 1];
+    commit((current) => ids.reduce((acc, id) => setReceiptAnimationState(acc, id, "started"), current));
+    setApprovalMotion({
+      receipt: top,
+      receiptIds: ids,
+      kind: top.approvalKind ?? "automatic",
+      phase: "stamp",
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, screen, approvalMotion, approvalOpen, dateChangeOpen, state.receipts]);
 
   useEffect(() => {
     if (!approvalMotion) return;
@@ -90,7 +149,12 @@ export function ToDoneApp() {
         setApprovalMotion((current) => current && { ...current, phase: nextPhase });
         return;
       }
-      commit((current) => setReceiptAnimationState(current, approvalMotion.receipt.id, "completed"));
+      commit((current) =>
+        approvalMotion.receiptIds.reduce(
+          (acc, id) => setReceiptAnimationState(acc, id, "completed"),
+          current,
+        ),
+      );
       setApprovalMotion(null);
     }, durations[approvalMotion.phase]);
     return () => window.clearTimeout(timeout);
@@ -210,7 +274,7 @@ export function ToDoneApp() {
     commit((current) =>
       setReceiptAnimationState(approveReceipt(current, currentActive.id, "manual"), currentActive.id, "started"),
     );
-    setApprovalMotion({ receipt: motionReceipt, kind: "manual", phase: "stamp" });
+    setApprovalMotion({ receipt: motionReceipt, receiptIds: [currentActive.id], kind: "manual", phase: "stamp" });
     setApprovalOpen(false);
   }
 
@@ -234,7 +298,9 @@ export function ToDoneApp() {
         screen={screen}
         approveEnabled={approveEnabled && !motionLocked}
         onScreen={(next) => {
-          if (!motionLocked) setScreen(next);
+          if (motionLocked) return;
+          commit(pruneEmptyFutureReceipts);
+          setScreen(next);
         }}
         onAddTask={addTask}
         onApprove={requestApprove}
@@ -258,10 +324,14 @@ export function ToDoneApp() {
           <ArchiveStage
             state={state}
             today={today}
-            onSelectDate={(dateKey) => commit((current) => ({ ...current, selectedArchiveDate: dateKey }))}
+            onSelectDate={(dateKey) =>
+              commit((current) => pruneEmptyFutureReceipts({ ...current, selectedArchiveDate: dateKey }))
+            }
             onMonth={(year, month) => {
               const day = Math.min(Number(state.selectedArchiveDate.slice(8, 10)), daysInMonth(year, month));
-              commit((current) => ({ ...current, selectedArchiveDate: keyForMonthDay(year, month, day) }));
+              commit((current) =>
+                pruneEmptyFutureReceipts({ ...current, selectedArchiveDate: keyForMonthDay(year, month, day) }),
+              );
             }}
             onAddTask={addTask}
             onTask={updateTask}
@@ -282,10 +352,10 @@ export function ToDoneApp() {
                 ),
               }))
             }
-            onAdd={() =>
+            onAdd={(year) =>
               commit((current) => ({
                 ...current,
-                roadmap: [...current.roadmap, createMilestone("", `${current.selectedRoadmapYear}-07-01`)],
+                roadmap: [...current.roadmap, createMilestone("", `${year}-07-01`)],
               }))
             }
           />
@@ -299,6 +369,19 @@ export function ToDoneApp() {
         )}
       </section>
       {approvalOpen && <ApprovalDialog onCancel={() => setApprovalOpen(false)} onConfirm={confirmApprove} />}
+      {dateChangeOpen && (
+        <DateChangeDialog
+          onDefer={() => {
+            autoApproveAtRef.current = Date.now() + 30 * 60 * 1000;
+            setDateChangeOpen(false);
+          }}
+          onConfirm={() => {
+            autoApproveAtRef.current = null;
+            setDateChangeOpen(false);
+            commit(approveStaleReceipts);
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -325,7 +408,7 @@ function Navigation({
         <nav aria-label="Primary">
           {SCREENS.map((item) => (
             <button key={item} className={screen === item ? "active" : ""} onClick={() => onScreen(item)}>
-              <span className="nav-icon" aria-hidden="true">{iconFor(item)}</span>
+              <span className="nav-icon" aria-hidden="true"><NavIcon screen={item} /></span>
               {item.toUpperCase()}
             </button>
           ))}
@@ -337,15 +420,15 @@ function Navigation({
           <button className="nav-action" disabled={!approveEnabled} onClick={onApprove}>
             APPROVE
           </button>
-          <button className="nav-action" onClick={onSignOut}>
-            SIGN OUT
+          <button className="nav-action signout-action" onClick={onSignOut}>
+            <span aria-hidden="true">&#8592;</span> SIGN OUT
           </button>
         </div>
       </aside>
       <nav className="mobile-nav" aria-label="Primary">
         {SCREENS.map((item) => (
           <button key={item} className={screen === item ? "active" : ""} onClick={() => onScreen(item)}>
-            <span aria-hidden="true">{iconFor(item)}</span>
+            <span aria-hidden="true"><NavIcon screen={item} /></span>
             {item.toUpperCase()}
           </button>
         ))}
@@ -357,8 +440,47 @@ function Navigation({
   );
 }
 
-function iconFor(screen: Screen) {
-  return screen === "today" ? "\u25a4" : screen === "archive" ? "\u25a3" : screen === "roadmap" ? "\u2691" : "\u25cb";
+function NavIcon({ screen }: { screen: Screen }) {
+  const common = {
+    width: 18,
+    height: 18,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    strokeLinecap: "square" as const,
+  };
+  if (screen === "today") {
+    return (
+      <svg {...common}>
+        <path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5L10 21l-2-1.5L6 21Z" />
+        <path d="M9 8h6M9 12h6" />
+      </svg>
+    );
+  }
+  if (screen === "archive") {
+    return (
+      <svg {...common}>
+        <rect x="4" y="4" width="16" height="5" />
+        <path d="M6 9v11h12V9" />
+        <path d="M10 13.5h4" />
+      </svg>
+    );
+  }
+  if (screen === "roadmap") {
+    return (
+      <svg {...common}>
+        <path d="M6 21V4" />
+        <path d="M6 4h11l-2.5 3.5L17 11H6" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <circle cx="12" cy="8" r="3.4" />
+      <path d="M5.5 20c1.2-3.4 3.6-5 6.5-5s5.3 1.6 6.5 5" />
+    </svg>
+  );
 }
 
 function LoginScreen({
@@ -378,10 +500,12 @@ function LoginScreen({
     <main className="login-stage">
       <header className="login-top">
         <strong>TO DONE</strong>
-        <span>LOCAL TIME {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+        <span>
+          LOCAL TIME{" "}
+          {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}
+        </span>
       </header>
       <div className="metal-tray login-tray">
-        <PhysicalScene mode="login" />
         <form
           className="auth-receipt"
           onSubmit={(event) => {
@@ -438,7 +562,6 @@ function TodayStage({
   return (
     <div className="object-grid today-grid">
       <div className="metal-tray main-tray">
-        <PhysicalScene mode="today" approvedCount={state.receipts.filter((item) => item.approvedAt).length} />
         {approvalMotion && <ApprovalMotionLayer motion={approvalMotion} />}
         {receipt ? (
           <ReceiptPaper receipt={receipt} editable onTask={onTask} onDragStart={onDragStart} onDropTask={onDropTask} />
@@ -451,25 +574,30 @@ function TodayStage({
         )}
         <button className="tray-add" onClick={onAddTask}>+ TASK</button>
       </div>
-      <button className="review-button" disabled={!receipt} onClick={onApprove}>APPROVE <span>-&gt;</span></button>
+      <button className="review-button" disabled={!receipt} onClick={onApprove}>REVIEW DAY <span>-&gt;</span></button>
       <Spindle receipts={state.receipts.filter((item) => item.approvedAt)} futureReceipts={futureReceipts} />
     </div>
   );
 }
 
 function ApprovalMotionLayer({ motion }: { motion: ApprovalMotion }) {
+  const bundled = motion.receiptIds.length > 1;
   return (
     <div className={`approval-motion phase-${motion.phase}`} aria-live="polite">
-      <ReceiptPaper
-        receipt={motion.receipt}
-        editable={false}
-        onTask={() => undefined}
-        onDragStart={() => undefined}
-        onDropTask={() => undefined}
-      />
-      <div className={`physical-stamp ${motion.kind}`}>
-        APPROVED
-        <small>{motion.kind === "automatic" ? "SYSTEM" : "USER"} FINALIZED</small>
+      <div className="motion-paper">
+        {bundled && <div className="bundle-layer layer-2" aria-hidden="true" />}
+        {bundled && <div className="bundle-layer layer-1" aria-hidden="true" />}
+        <ReceiptPaper
+          receipt={motion.receipt}
+          editable={false}
+          onTask={() => undefined}
+          onDragStart={() => undefined}
+          onDropTask={() => undefined}
+        />
+        <div className={`physical-stamp ${motion.kind}`}>
+          APPROVED
+          <small>{motion.kind === "automatic" ? "SYSTEM" : "USER"} FINALIZED</small>
+        </div>
       </div>
       <span className="motion-status">
         {motion.phase === "stamp" && "STAMPING RECEIPT"}
@@ -501,13 +629,18 @@ function ArchiveStage({
   onDragStart: (id: string) => void;
   onDropTask: (receiptId: string, taskId: string) => void;
 }) {
+  const [viewNonce, setViewNonce] = useState(0);
   const selected = state.selectedArchiveDate;
   const year = Number(selected.slice(0, 4));
   const month = Number(selected.slice(5, 7));
   const selectedReceipts = state.receipts.filter((receipt) => receipt.dateKey === selected);
-  const editable = compareDateKeys(selected, today) >= 0 && !selectedReceipts.some((receipt) => receipt.approvedAt);
-  const activeFuture = selectedReceipts.find((receipt) => !receipt.approvedAt) ?? null;
-  const shown = selectedReceipts.find((receipt) => receipt.approvedAt) ?? activeFuture;
+  const isPastDate = compareDateKeys(selected, today) < 0;
+  const active = selectedReceipts.find((receipt) => !receipt.approvedAt) ?? null;
+  const approved = selectedReceipts.find((receipt) => receipt.approvedAt) ?? null;
+  // Today/future: the live active sheet takes priority and stays editable;
+  // an approved same-date sheet is read-only. Past dates are read-only.
+  const shown = isPastDate ? approved ?? active : active ?? approved;
+  const editable = !isPastDate && Boolean(shown) && !shown?.approvedAt;
 
   return (
     <div className="object-grid archive-grid">
@@ -518,13 +651,14 @@ function ArchiveStage({
         receipts={state.receipts}
         onSelectDate={onSelectDate}
         onMonth={onMonth}
+        onViewReceipt={() => setViewNonce((value) => value + 1)}
       />
       <div className="metal-tray archive-tray">
-        <PhysicalScene mode="archive" approvedCount={state.receipts.filter((item) => item.approvedAt).length} />
         {shown ? (
           <ReceiptPaper
+            key={`${shown.id}-${viewNonce}`}
             receipt={shown}
-            editable={editable && !shown.approvedAt}
+            editable={editable}
             archive
             onTask={onTask}
             onDragStart={onDragStart}
@@ -556,7 +690,7 @@ function RoadmapStage({
   today: string;
   onYear: (year: number) => void;
   onMilestone: (id: string, patch: Partial<Milestone>) => void;
-  onAdd: () => void;
+  onAdd: (year: number) => void;
 }) {
   const year = state.selectedRoadmapYear;
   const currentItems = state.roadmap
@@ -566,21 +700,20 @@ function RoadmapStage({
   return (
     <div className="ledger-stage">
       <section className="ledger spread" aria-label="Career ledger">
-        <PhysicalScene mode="roadmap" />
         <div className="book-cover" aria-hidden="true" />
         <div className="page-stack left" aria-hidden="true" />
         <div className="page-stack right" aria-hidden="true" />
         <div className="book-spine" aria-hidden="true" />
-        <div className="ledger-page left-page">
+        <div className="ledger-page left-page" key={`left-${year}`}>
           <h1>CAREER LEDGER</h1>
           <p className="ledger-range">{year}-{year + 2}</p>
           <h2>{year} FOUNDATION</h2>
           <div className="dash" />
           <MilestoneList items={currentItems} today={today} onMilestone={onMilestone} />
-          <button className="paper-link" onClick={onAdd}>+ ADD MILESTONE</button>
+          <button className="paper-link" onClick={() => onAdd(year)}>+ ADD MILESTONE</button>
           <button className="paper-link open-year" onClick={() => onYear(year)}>OPEN YEAR <span>-&gt;</span></button>
         </div>
-        <div className="ledger-page second-page">
+        <div className="ledger-page second-page" key={`right-${year}`}>
           <h2>{year + 1} SPECIALIZATION</h2>
           <div className="dash" />
           <MilestoneList
@@ -590,7 +723,7 @@ function RoadmapStage({
             today={today}
             onMilestone={onMilestone}
           />
-          <button className="paper-link" onClick={onAdd}>+ ADD MILESTONE</button>
+          <button className="paper-link" onClick={() => onAdd(year + 1)}>+ ADD MILESTONE</button>
           <button className="paper-link open-year" onClick={() => onYear(year + 1)}>OPEN YEAR <span>-&gt;</span></button>
           <h2>{year + 2} CAREER ENTRY</h2>
           <div className="dash" />
@@ -601,11 +734,12 @@ function RoadmapStage({
             today={today}
             onMilestone={onMilestone}
           />
-          <button className="paper-link" onClick={onAdd}>+ ADD MILESTONE</button>
+          <button className="paper-link" onClick={() => onAdd(year + 2)}>+ ADD MILESTONE</button>
           <button className="paper-link open-year" onClick={() => onYear(year + 2)}>OPEN YEAR <span>-&gt;</span></button>
         </div>
       </section>
       <div className="page-actions">
+        <button onClick={() => onYear(year - 1)}><span>&#8592;</span> PREVIOUS YEAR</button>
         <button onClick={() => onYear(year + 1)}>REVIEW ROADMAP <span>-&gt;</span></button>
       </div>
     </div>
@@ -632,7 +766,6 @@ function ProfileStage({
   return (
     <div className="profile-stage">
       <div className="metal-tray profile-tray">
-        <PhysicalScene mode="profile" />
         <section className="registry-paper">
           <h1>PERSONAL REGISTRY</h1>
           <div className="dash" />
@@ -648,7 +781,7 @@ function ProfileStage({
               <div className="registry-metrics">
                 <div>
                   <span>RECEIPTS FILED</span>
-                  <strong>{state.receipts.filter((receipt) => receipt.approvedAt).length + 126}</strong>
+                  <strong>{state.receipts.filter((receipt) => receipt.approvedAt).length}</strong>
                 </div>
                 <div>
                   <span>TASKS COMPLETED</span>
@@ -656,12 +789,18 @@ function ProfileStage({
                     {state.receipts.reduce(
                       (sum, receipt) => sum + receipt.tasks.filter((task) => task.completed).length,
                       0,
-                    ) + 637}
+                    )}
                   </strong>
                 </div>
                 <div>
                   <span>ACTIVE DAYS</span>
-                  <strong>94</strong>
+                  <strong>
+                    {new Set(
+                      state.receipts
+                        .filter((receipt) => receipt.approvedAt)
+                        .map((receipt) => receipt.dateKey),
+                    ).size}
+                  </strong>
                 </div>
                 <div>
                   <span>CURRENT FOCUS</span>
@@ -685,7 +824,10 @@ function ProfileStage({
           <div className="dash" />
           <div className="pref-line">
             <span>TIMEZONE</span>
-            <input value={state.profile.timeZone} onChange={(event) => onProfile({ timeZone: event.target.value })} />
+            <div className="tz-row">
+              <TimezoneField value={state.profile.timeZone} onCommit={(timeZone) => onProfile({ timeZone })} />
+              <small className="tz-offset">{utcOffsetLabel(state.profile.timeZone)}</small>
+            </div>
           </div>
           <div className="dash" />
           <div className="pref-line">
@@ -710,6 +852,26 @@ function ProfileStage({
         <button className="profile-signout" onClick={onSignOut}>SIGN OUT</button>
       </div>
     </div>
+  );
+}
+
+function TimezoneField({ value, onCommit }: { value: string; onCommit: (timeZone: string) => void }) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => setDraft(value), [value]);
+
+  return (
+    <input
+      value={draft}
+      onChange={(event) => {
+        const next = event.target.value;
+        setDraft(next);
+        // Only valid IANA names reach app state — partial input while typing
+        // (e.g. "Asia/") must never feed the date logic.
+        if (isValidTimeZone(next)) onCommit(next);
+      }}
+      onBlur={() => setDraft(value)}
+    />
   );
 }
 
@@ -741,6 +903,12 @@ function ReceiptPaper({
         <dd>{displayDate(receipt.dateKey)}</dd>
         <dt>DAY</dt>
         <dd>{weekdayForKey(receipt.dateKey)}</dd>
+        {archive && (
+          <>
+            <dt>ITEMS</dt>
+            <dd>{total}</dd>
+          </>
+        )}
         <dt>FOCUS</dt>
         <dd>{receipt.focus}</dd>
       </dl>
@@ -765,7 +933,12 @@ function ReceiptPaper({
       </div>
       <p className="thanks">THANK YOU FOR YOUR FOCUS</p>
       <div className="barcode" aria-hidden="true" />
-      {receipt.approvedAt && <div className="stamp">APPROVED</div>}
+      {receipt.approvedAt && (
+        <div className={`stamp ${receipt.approvalKind === "automatic" ? "auto" : ""}`}>
+          APPROVED
+          <small>{receipt.approvalKind === "automatic" ? "SYSTEM" : "USER"} FINALIZED</small>
+        </div>
+      )}
     </article>
   );
 }
@@ -805,7 +978,19 @@ function TaskRow({
         disabled={!editable}
         placeholder="Task"
         onChange={(event) => onTask(receiptId, task.id, { body: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
       />
+      <span
+        className="rollover-mark"
+        aria-label={task.rolloverCount > 0 ? `Carried over ${task.rolloverCount} day(s)` : undefined}
+      >
+        {task.rolloverCount > 0 ? "→" : ""}
+      </span>
       <input
         type="time"
         value={task.startTime}
@@ -823,6 +1008,7 @@ function MonthDial({
   receipts,
   onSelectDate,
   onMonth,
+  onViewReceipt,
 }: {
   year: number;
   month: number;
@@ -830,12 +1016,14 @@ function MonthDial({
   receipts: Receipt[];
   onSelectDate: (dateKey: string) => void;
   onMonth: (year: number, month: number) => void;
+  onViewReceipt: () => void;
 }) {
   const days = Array.from({ length: daysInMonth(year, month) }, (_, index) => index + 1);
   const counts = new Map<string, number>();
   receipts.forEach((receipt) => {
     if (!receipt.approvedAt) return;
-    counts.set(receipt.dateKey, receipt.tasks.filter((task) => task.completed).length);
+    const completed = receipt.tasks.filter((task) => task.completed).length;
+    counts.set(receipt.dateKey, (counts.get(receipt.dateKey) ?? 0) + completed);
   });
 
   function moveMonth(delta: number) {
@@ -844,33 +1032,51 @@ function MonthDial({
   }
 
   return (
-    <section className="month-paper">
-      <h1>{monthLabel(year, month)}</h1>
-      <div className="month-head">
-        <span>DATE</span>
-        <span>DAY</span>
-        <span>COMPLETED</span>
-      </div>
-      {days.map((day) => {
-        const key = keyForMonthDay(year, month, day);
-        return (
-          <button key={key} className={selected === key ? "selected" : ""} onClick={() => onSelectDate(key)}>
-            <span>{String(day).padStart(2, "0")}</span>
-            <span>{weekdayForKey(key)}</span>
-            <span>{counts.get(key) ?? "-"}</span>
-          </button>
-        );
-      })}
+    <div className="month-zone">
+      <section className="month-paper" key={`${year}-${month}`}>
+        <h1>{monthLabel(year, month)}</h1>
+        <div className="month-head">
+          <span>DATE</span>
+          <span aria-hidden="true" />
+          <span>COMPLETED</span>
+        </div>
+        {days.map((day) => {
+          const key = keyForMonthDay(year, month, day);
+          return (
+            <button key={key} className={selected === key ? "selected" : ""} onClick={() => onSelectDate(key)}>
+              <span>{String(day).padStart(2, "0")}</span>
+              <span>{weekdayForKey(key)}</span>
+              <span>{counts.get(key) ?? "-"}</span>
+            </button>
+          );
+        })}
+      </section>
       <div className="month-actions">
-        <button onClick={() => moveMonth(-1)}>PREV</button>
-        <button onClick={() => moveMonth(1)}>NEXT</button>
+        <button className="month-nav" onClick={() => moveMonth(-1)}>
+          <span aria-hidden="true">&#8592;</span> PREV
+        </button>
+        <button className="view-receipt" onClick={onViewReceipt}>
+          VIEW RECEIPT <EyeIcon />
+        </button>
+        <button className="month-nav" onClick={() => moveMonth(1)}>
+          NEXT <span aria-hidden="true">&#8594;</span>
+        </button>
       </div>
-    </section>
+    </div>
+  );
+}
+
+function EyeIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </svg>
   );
 }
 
 function Spindle({ receipts, futureReceipts = [] }: { receipts: Receipt[]; futureReceipts?: Receipt[] }) {
-  const visible = receipts.slice(-5);
+  const visible = [...receipts].sort((a, b) => compareDateKeys(a.dateKey, b.dateKey)).slice(-5);
   return (
     <aside className="spindle-zone" aria-label="Approved receipt spindle">
       <div className="spindle">
@@ -878,8 +1084,21 @@ function Spindle({ receipts, futureReceipts = [] }: { receipts: Receipt[]; futur
         {visible.map((receipt, index) => (
           <div key={receipt.id} className="spindle-sheet" style={{ "--i": index } as React.CSSProperties}>
             <strong>TO DONE</strong>
-            <span>{displayDate(receipt.dateKey)}</span>
-            <em>APPROVED</em>
+            <small>DAILY RECORD</small>
+            <dl>
+              <dt>DATE</dt>
+              <dd>{displayDate(receipt.dateKey)}</dd>
+              <dt>DAY</dt>
+              <dd>{weekdayForKey(receipt.dateKey)}</dd>
+              <dt>ITEMS</dt>
+              <dd>{receipt.tasks.length}</dd>
+            </dl>
+            <em
+              className={receipt.approvalKind === "automatic" ? "auto" : ""}
+              title={receipt.approvalKind === "automatic" ? "System finalized" : "User finalized"}
+            >
+              APPROVED
+            </em>
           </div>
         ))}
       </div>
@@ -905,9 +1124,11 @@ function MilestoneList({
 }) {
   return (
     <div className="milestones">
-      {items.map((item) => (
-        <div key={item.id} className="milestone-row">
-          {compareDateKeys(item.dateKey, today) <= 0 && !item.completed && <span className="now-mark">NOW</span>}
+      {items.map((item) => {
+        const isNow = compareDateKeys(item.dateKey, today) <= 0 && !item.completed;
+        return (
+        <div key={item.id} className={`milestone-row ${isNow ? "now" : ""}`}>
+          {isNow && <span className="now-mark">NOW</span>}
           <input
             type="checkbox"
             checked={item.completed}
@@ -924,15 +1145,32 @@ function MilestoneList({
             onChange={(event) => onMilestone(item.id, { dateKey: `${event.target.value}-01` })}
           />
         </div>
-      ))}
+        );
+      })}
+    </div>
+  );
+}
+
+function DateChangeDialog({ onDefer, onConfirm }: { onDefer: () => void; onConfirm: () => void }) {
+  return (
+    <div className="dialog-anchor" role="presentation">
+      <section className="approval-dialog" role="dialog" aria-labelledby="date-change-title">
+        <h2 id="date-change-title">The date has changed.</h2>
+        <p>Approve and archive this receipt now?</p>
+        <p>Unfinished tasks will be moved to today.</p>
+        <div>
+          <button autoFocus onClick={onDefer}>NO, IN 30 MINUTES</button>
+          <button onClick={onConfirm}>YES, APPROVE</button>
+        </div>
+      </section>
     </div>
   );
 }
 
 function ApprovalDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
   return (
-    <div className="dialog-backdrop" role="presentation">
-      <section className="approval-dialog" role="dialog" aria-modal="true" aria-labelledby="approval-title">
+    <div className="dialog-anchor" role="presentation">
+      <section className="approval-dialog" role="dialog" aria-labelledby="approval-title">
         <h2 id="approval-title">Approve today's receipt?</h2>
         <p>Once approved, it will be archived and can no longer be edited.</p>
         <p>Unfinished tasks will be moved to tomorrow.</p>

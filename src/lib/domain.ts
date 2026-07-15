@@ -175,16 +175,35 @@ export function findReceipt(state: AppState, receiptId: string) {
 export function visibleFutureReceipts(state: AppState) {
   const today = todayKey(state.profile.timeZone);
   return state.receipts
-    .filter((receipt) => compareDateKeys(receipt.dateKey, today) > 0 && receipt.tasks.length > 0)
+    .filter(
+      (receipt) =>
+        compareDateKeys(receipt.dateKey, today) > 0 &&
+        receipt.tasks.some((task) => task.body.trim() !== ""),
+    )
     .sort((a, b) => compareDateKeys(a.dateKey, b.dateKey))
     .slice(0, 10);
+}
+
+// Spec ("Future receipts and tray"): removing all tasks removes the receipt.
+// Runs on navigation so a receipt is not destroyed mid-edit; today's receipt
+// keeps its empty rows ("Empty rows remain editable during the day").
+export function pruneEmptyFutureReceipts(state: AppState): AppState {
+  const today = todayKey(state.profile.timeZone);
+  const isEmptyFuture = (receipt: Receipt) =>
+    !receipt.approvedAt &&
+    compareDateKeys(receipt.dateKey, today) > 0 &&
+    receipt.tasks.every((task) => task.body.trim() === "");
+  if (!state.receipts.some(isEmptyFuture)) return state;
+  return { ...state, receipts: state.receipts.filter((receipt) => !isEmptyFuture(receipt)) };
 }
 
 export function approveReceipt(state: AppState, receiptId: string, kind: ApprovalKind): AppState {
   const now = new Date().toISOString();
   let rolloverTasks: Task[] = [];
+  let approvedDateKey = "";
   const receipts = state.receipts.flatMap((receipt) => {
     if (receipt.id !== receiptId || receipt.approvedAt) return [receipt];
+    approvedDateKey = receipt.dateKey;
     const filedTasks = receipt.tasks.filter((task) => task.body.trim() !== "");
     if (filedTasks.length === 0) return [];
     rolloverTasks = filedTasks
@@ -211,13 +230,17 @@ export function approveReceipt(state: AppState, receiptId: string, kind: Approva
 
   if (rolloverTasks.length === 0) return { ...state, receipts };
 
-  const tomorrow = addDays(todayKey(state.profile.timeZone), 1);
-  const existingTomorrow = receipts.find((receipt) => receipt.dateKey === tomorrow && !receipt.approvedAt);
-  if (existingTomorrow) {
+  // Roll over to the day after the approved receipt, but never into the past —
+  // stale receipts approved after midnight carry their tasks into today.
+  const today = todayKey(state.profile.timeZone);
+  const nextDay = addDays(approvedDateKey, 1);
+  const target = compareDateKeys(nextDay, today) < 0 ? today : nextDay;
+  const existingTarget = receipts.find((receipt) => receipt.dateKey === target && !receipt.approvedAt);
+  if (existingTarget) {
     return {
       ...state,
       receipts: receipts.map((receipt) => {
-        if (receipt.id !== existingTomorrow.id) return receipt;
+        if (receipt.id !== existingTarget.id) return receipt;
         const existingIds = new Set(receipt.tasks.map((task) => task.id));
         return {
           ...receipt,
@@ -229,7 +252,35 @@ export function approveReceipt(state: AppState, receiptId: string, kind: Approva
 
   return {
     ...state,
-    receipts: [{ ...createReceipt(tomorrow), tasks: rolloverTasks }, ...receipts],
+    receipts: [{ ...createReceipt(target), tasks: rolloverTasks }, ...receipts],
+  };
+}
+
+export function staleReceipts(state: AppState) {
+  const today = todayKey(state.profile.timeZone);
+  return state.receipts.filter(
+    (receipt) => !receipt.approvedAt && compareDateKeys(receipt.dateKey, today) < 0,
+  );
+}
+
+export function approveStaleReceipts(state: AppState): AppState {
+  return staleReceipts(state).reduce(
+    (current, receipt) => approveReceipt(current, receipt.id, "automatic"),
+    state,
+  );
+}
+
+// MOTION spec §10: a sequence that already began ("started") is never replayed
+// after an interruption — the next visit shows the final state.
+export function completeInterruptedAnimations(state: AppState): AppState {
+  if (!state.receipts.some((receipt) => receipt.animationState === "started")) return state;
+  return {
+    ...state,
+    receipts: state.receipts.map((receipt) =>
+      receipt.animationState === "started"
+        ? { ...receipt, animationState: "completed" as const, pendingAnimation: false }
+        : receipt,
+    ),
   };
 }
 

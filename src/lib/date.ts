@@ -13,9 +13,18 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
+export function isValidTimeZone(timeZone: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getDateParts(date: Date, timeZone: string): DateParts {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
+    timeZone: isValidTimeZone(timeZone) ? timeZone : "UTC",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -75,6 +84,18 @@ export function weekdayForKey(dateKey: string) {
   })
     .format(new Date(`${dateKey}T00:00:00.000Z`))
     .toUpperCase();
+}
+
+export function utcOffsetLabel(timeZone: string) {
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value;
+    if (!name) return "";
+    return `(${name.replace("GMT", "UTC")})`;
+  } catch {
+    return "";
+  }
 }
 
 export function keyForMonthDay(year: number, month: number, day: number) {
