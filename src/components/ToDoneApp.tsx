@@ -9,6 +9,7 @@ import {
   Task,
   approveReceipt,
   approveStaleReceipts,
+  cancelApproval,
   completeInterruptedAnimations,
   createMilestone,
   createReceipt,
@@ -17,6 +18,8 @@ import {
   getActiveReceipt,
   initialState,
   pruneEmptyFutureReceipts,
+  reapproveReceipt,
+  requestCorrection,
   setReceiptAnimationState,
   staleReceipts,
   visibleFutureReceipts,
@@ -337,6 +340,12 @@ export function ToDoneApp() {
             onTask={updateTask}
             onDragStart={setDragTaskId}
             onDropTask={reorderTask}
+            onCorrection={(action, receiptId) => {
+              if (motionLocked) return;
+              if (action === "request") commit((current) => requestCorrection(current, receiptId));
+              if (action === "cancel") commit((current) => cancelApproval(current, receiptId));
+              if (action === "reapprove") commit((current) => reapproveReceipt(current, receiptId));
+            }}
           />
         )}
         {screen === "roadmap" && (
@@ -690,6 +699,7 @@ function ArchiveStage({
   onTask,
   onDragStart,
   onDropTask,
+  onCorrection,
 }: {
   state: AppState;
   today: string;
@@ -699,19 +709,36 @@ function ArchiveStage({
   onTask: (receiptId: string, taskId: string, patch: Partial<Task>) => void;
   onDragStart: (id: string) => void;
   onDropTask: (receiptId: string, taskId: string) => void;
+  onCorrection: (action: "request" | "cancel" | "reapprove", receiptId: string) => void;
 }) {
   const [viewNonce, setViewNonce] = useState(0);
+  const [sheetIndex, setSheetIndex] = useState(-1);
   const selected = state.selectedArchiveDate;
   const year = Number(selected.slice(0, 4));
   const month = Number(selected.slice(5, 7));
   const selectedReceipts = state.receipts.filter((receipt) => receipt.dateKey === selected);
   const isPastDate = compareDateKeys(selected, today) < 0;
-  const active = selectedReceipts.find((receipt) => !receipt.approvedAt) ?? null;
-  const approved = selectedReceipts.find((receipt) => receipt.approvedAt) ?? null;
+
+  useEffect(() => setSheetIndex(-1), [selected]);
+
+  // All same-date sheets stay reachable: approved ones in filing order, the
+  // live active sheet (if any) last, browsable through the sheet pager.
+  const ordered = [...selectedReceipts].sort((a, b) => {
+    if (!a.approvedAt && b.approvedAt) return 1;
+    if (a.approvedAt && !b.approvedAt) return -1;
+    return (a.processedAt ?? a.approvedAt ?? a.id).localeCompare(b.processedAt ?? b.approvedAt ?? b.id);
+  });
+  const active = ordered.find((receipt) => !receipt.approvedAt) ?? null;
+  const approved = ordered.find((receipt) => receipt.approvedAt) ?? null;
   // Today/future: the live active sheet takes priority and stays editable;
-  // an approved same-date sheet is read-only. Past dates are read-only.
-  const shown = isPastDate ? approved ?? active : active ?? approved;
-  const editable = !isPastDate && Boolean(shown) && !shown?.approvedAt;
+  // an approved same-date sheet is read-only. Past dates are read-only
+  // unless a correction session is running.
+  const defaultShown = isPastDate ? approved ?? active : active ?? approved;
+  const defaultIndex = defaultShown ? ordered.findIndex((receipt) => receipt.id === defaultShown.id) : -1;
+  const index = sheetIndex >= 0 && sheetIndex < ordered.length ? sheetIndex : defaultIndex;
+  const shown = index >= 0 ? ordered[index] : null;
+  const correcting = Boolean(shown?.correctionMode);
+  const editable = Boolean(shown) && (correcting || (!isPastDate && !shown?.approvedAt));
 
   return (
     <div className="object-grid archive-grid">
@@ -726,15 +753,56 @@ function ArchiveStage({
       />
       <div className="metal-tray archive-tray">
         {shown ? (
-          <ReceiptPaper
-            key={`${shown.id}-${viewNonce}`}
-            receipt={shown}
-            editable={editable}
-            archive
-            onTask={onTask}
-            onDragStart={onDragStart}
-            onDropTask={onDropTask}
-          />
+          <div className="archive-sheet-area">
+            <ReceiptPaper
+              key={`${shown.id}-${viewNonce}`}
+              receipt={shown}
+              editable={editable}
+              correcting={correcting}
+              archive
+              onTask={onTask}
+              onDragStart={onDragStart}
+              onDropTask={onDropTask}
+            />
+            {ordered.length > 1 && (
+              <div className="sheet-pager" aria-label="Same-date receipts">
+                <button
+                  disabled={index <= 0}
+                  onClick={() => setSheetIndex(index - 1)}
+                  aria-label="Earlier receipt"
+                >
+                  &#8592;
+                </button>
+                <span>SHEET {index + 1} / {ordered.length}</span>
+                <button
+                  disabled={index >= ordered.length - 1}
+                  onClick={() => setSheetIndex(index + 1)}
+                  aria-label="Later receipt"
+                >
+                  &#8594;
+                </button>
+              </div>
+            )}
+            {isPastDate && shown.approvedAt && !correcting && (
+              <div className="correction-actions">
+                <button className="paper-link" onClick={() => onCorrection("request", shown.id)}>
+                  REQUEST CORRECTION <span>-&gt;</span>
+                </button>
+              </div>
+            )}
+            {correcting && (
+              <div className="correction-actions">
+                <button className="reapprove-button" onClick={() => onCorrection("reapprove", shown.id)}>
+                  REAPPROVE
+                </button>
+                {shown.approvedAt && (
+                  <button className="paper-link" onClick={() => onCorrection("cancel", shown.id)}>
+                    CANCEL APPROVAL
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         ) : compareDateKeys(selected, today) < 0 ? (
           <NoReceipt dateKey={selected} />
         ) : (
@@ -950,6 +1018,7 @@ function ReceiptPaper({
   receipt,
   editable,
   archive = false,
+  correcting = false,
   onTask,
   onDragStart,
   onDropTask,
@@ -957,6 +1026,7 @@ function ReceiptPaper({
   receipt: Receipt;
   editable: boolean;
   archive?: boolean;
+  correcting?: boolean;
   onTask: (receiptId: string, taskId: string, patch: Partial<Task>) => void;
   onDragStart: (id: string) => void;
   onDropTask: (receiptId: string, taskId: string) => void;
@@ -965,7 +1035,11 @@ function ReceiptPaper({
   const total = receipt.tasks.filter((task) => task.body.trim()).length;
 
   return (
-    <article className={`receipt-paper ${archive ? "archive-paper" : ""} ${receipt.approvedAt ? "approved" : ""}`}>
+    <article
+      className={`receipt-paper ${archive ? "archive-paper" : ""} ${receipt.approvedAt ? "approved" : ""} ${
+        correcting ? "correcting" : ""
+      }`}
+    >
       <h1>TO DONE</h1>
       <p>{archive ? "DAILY RECORD" : "TODAY'S RECEIPT"}</p>
       <div className="dash" />

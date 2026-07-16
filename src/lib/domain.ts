@@ -24,6 +24,9 @@ export type Receipt = {
   pendingAnimation?: boolean;
   animationState?: "not_started" | "started" | "completed";
   encouragement?: string;
+  // Past-correction session: keeps the receipt editable despite its date and
+  // shields it from automatic stale approval until it is reapproved.
+  correctionMode?: boolean;
 };
 
 export type Milestone = {
@@ -259,7 +262,10 @@ export function approveReceipt(state: AppState, receiptId: string, kind: Approva
 export function staleReceipts(state: AppState) {
   const today = todayKey(state.profile.timeZone);
   return state.receipts.filter(
-    (receipt) => !receipt.approvedAt && compareDateKeys(receipt.dateKey, today) < 0,
+    (receipt) =>
+      !receipt.approvedAt &&
+      !receipt.correctionMode &&
+      compareDateKeys(receipt.dateKey, today) < 0,
   );
 }
 
@@ -268,6 +274,65 @@ export function approveStaleReceipts(state: AppState): AppState {
     (current, receipt) => approveReceipt(current, receipt.id, "automatic"),
     state,
   );
+}
+
+// Past correction (spec "Past correction"): the correction request unlocks
+// direct editing immediately; no correction history is retained.
+export function requestCorrection(state: AppState, receiptId: string): AppState {
+  return {
+    ...state,
+    receipts: state.receipts.map((receipt) =>
+      receipt.id === receiptId ? { ...receipt, correctionMode: true } : receipt,
+    ),
+  };
+}
+
+// Mistaken approval: cancel the approval and return the receipt to an
+// editable tray state despite its past date.
+export function cancelApproval(state: AppState, receiptId: string): AppState {
+  return {
+    ...state,
+    receipts: state.receipts.map((receipt) => {
+      if (receipt.id !== receiptId || !receipt.approvedAt) return receipt;
+      return {
+        ...receipt,
+        correctionMode: true,
+        approvedAt: undefined,
+        processedAt: undefined,
+        approvalKind: undefined,
+        pendingAnimation: undefined,
+        animationState: undefined,
+        encouragement: undefined,
+      };
+    }),
+  };
+}
+
+// Task correction reapproval: red manual stamp, approval time set to the
+// reapproval time, then the receipt becomes read-only again. No rollover —
+// this finalizes a past record, not the current day.
+export function reapproveReceipt(state: AppState, receiptId: string): AppState {
+  const now = new Date().toISOString();
+  return {
+    ...state,
+    receipts: state.receipts.flatMap((receipt) => {
+      if (receipt.id !== receiptId) return [receipt];
+      const filedTasks = receipt.tasks.filter((task) => task.body.trim() !== "");
+      if (filedTasks.length === 0) return [];
+      return [
+        {
+          ...receipt,
+          tasks: filedTasks,
+          correctionMode: undefined,
+          approvedAt: now,
+          processedAt: now,
+          approvalKind: "manual" as const,
+          pendingAnimation: false,
+          animationState: "completed" as const,
+        },
+      ];
+    }),
+  };
 }
 
 // MOTION spec §10: a sequence that already began ("started") is never replayed

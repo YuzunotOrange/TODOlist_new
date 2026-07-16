@@ -784,6 +784,70 @@ textarea {
   line-height: 1;
 }
 
+.archive-sheet-area {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+}
+
+.sheet-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+}
+
+.sheet-pager button {
+  min-width: 2.2rem;
+  min-height: 2.2rem;
+  border: 1px solid rgba(43, 38, 34, 0.4);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 0.2rem 0.4rem rgba(43, 38, 34, 0.12);
+}
+
+.correction-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+
+.correction-actions .paper-link {
+  margin-top: 0;
+}
+
+.reapprove-button {
+  min-height: 2.6rem;
+  border: 2px solid var(--manual);
+  padding: 0 1.2rem;
+  background: transparent;
+  color: var(--manual);
+  font-family: var(--sans);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+/* ANIMATION_DETAILS §6: a restrained 160 ms border/ink change signals that
+   correction editing is unlocked. */
+.receipt-paper.correcting {
+  outline: 1.5px dashed rgba(200, 44, 36, 0.75);
+  outline-offset: 0.4rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .receipt-paper.correcting {
+    animation: correction-unlock 160ms ease both;
+  }
+}
+
+@keyframes correction-unlock {
+  from {
+    outline-color: transparent;
+    filter: brightness(1.03);
+  }
+}
+
 .month-zone {
   display: grid;
   align-self: center;
