@@ -2,7 +2,7 @@
 
 ## Identity
 
-The interface feels like honest physical objects staged on a quiet surface: thermal paper, brushed metal trays, a steel spindle, ink stamps, and a heavy archival ledger. The object metaphor is functional, not decorative.
+The interface feels like honest physical objects staged on a quiet surface: thermal paper, brushed metal trays, visible under-tray filed stacks, ink stamps, and a heavy archival ledger. The object metaphor is functional, not decorative.
 
 ## Tokens
 
@@ -11,7 +11,7 @@ The interface feels like honest physical objects staged on a quiet surface: ther
 - Manual APPROVED: red stamp ink
 - Automatic APPROVED: orange stamp ink
 - Background: warm gallery white, never cool blue-white
-- Metal: neutral brushed silver with restrained realistic highlights
+- Metal: use a tray PNG asset (`public/tray.png`) with CSS masking and drop shadow, not a purely CSS-drawn metal surface
 
 Use Courier Prime or a close monospaced fallback for data, timestamps, labels, and receipt content. Use compact heavy sans serif with generous tracking for brand headers.
 
@@ -19,8 +19,8 @@ Use sharp paper corners, heavy rectangular black actions, dotted/perforated sepa
 
 ## Object language
 
-- Silver tray: active/current/future work.
-- Spindle: finalized historical record.
+- Silver tray: active/current/future work. Render with the tray image asset as the surface, horizontal `background-size: 100%`, masked/faded left/right/bottom edges, and drop shadow.
+- Under-tray filed stack: finalized historical record, visibly peeking out beneath the tray.
 - Floating receipt: history temporarily removed for inspection.
 - Red stamp: user-finalized record.
 - Orange stamp: system-finalized record.
@@ -30,7 +30,7 @@ Use sharp paper corners, heavy rectangular black actions, dotted/perforated sepa
 
 Desktop uses a fixed camera and moves objects. The left navigation stays visible.
 
-Smartphone moves the viewpoint between object stations. Today contains only tray and active receipt. Archive travels among Month, tray, and spindle. Roadmap shows one ledger page.
+Smartphone moves the viewpoint between object stations. Today contains the tray, active receipt, future list stack, and visible under-tray filed receipt. Archive travels among Month, tray, and filed archive stack. Roadmap shows one ledger page.
 
 iPad follows the smartphone object separation and one-page Roadmap, with shorter and subtler viewpoint movement. Navigation is collapsible.
 

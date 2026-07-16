@@ -36,7 +36,7 @@ import { loadState, saveState } from "@/lib/storage";
 
 const SCREENS: Screen[] = ["today", "archive", "roadmap", "profile"];
 
-type ApprovalPhase = "stamp" | "lift" | "travel" | "pierce" | "settle";
+type ApprovalPhase = "stamp" | "lift" | "slide" | "tuck" | "settle";
 
 type ApprovalMotion = {
   receipt: Receipt;
@@ -113,7 +113,7 @@ export function ToDoneApp() {
 
   useEffect(() => {
     // ANIMATION_DETAILS §3/§10: automatic approvals queue their visual event and
-    // play it on the next safe Today visit — multiple pending receipts spike
+    // play it on the next safe Today visit. Multiple pending receipts slide down
     // together as one compressed bundle.
     if (!hydrated || screen !== "today" || approvalMotion || approvalOpen || dateChangeOpen) return;
     const pending = state.receipts.filter(
@@ -134,12 +134,12 @@ export function ToDoneApp() {
 
   useEffect(() => {
     if (!approvalMotion) return;
-    const sequence: ApprovalPhase[] = ["stamp", "lift", "travel", "pierce", "settle"];
+    const sequence: ApprovalPhase[] = ["stamp", "lift", "slide", "tuck", "settle"];
     const durations: Record<ApprovalPhase, number> = {
       stamp: 670,
       lift: 320,
-      travel: 600,
-      pierce: 150,
+      slide: 620,
+      tuck: 180,
       settle: 450,
     };
     const currentIndex = sequence.indexOf(approvalMotion.phase);
@@ -555,28 +555,99 @@ function TodayStage({
   onDropTask: (receiptId: string, taskId: string) => void;
   approvalMotion: ApprovalMotion | null;
 }) {
-  const approvedToday = state.receipts.find(
-    (item) => item.dateKey === todayKey(state.profile.timeZone) && item.approvedAt,
-  );
+  const todaysApproved = state.receipts
+    .filter((item) => item.dateKey === todayKey(state.profile.timeZone) && item.approvedAt)
+    .sort((a, b) => (a.processedAt ?? a.approvedAt ?? a.id).localeCompare(b.processedAt ?? b.approvedAt ?? b.id));
+  const latestApprovedToday = todaysApproved.at(-1) ?? null;
 
   return (
     <div className="object-grid today-grid">
-      <div className="metal-tray main-tray">
-        {approvalMotion && <ApprovalMotionLayer motion={approvalMotion} />}
-        {receipt ? (
-          <ReceiptPaper receipt={receipt} editable onTask={onTask} onDragStart={onDragStart} onDropTask={onDropTask} />
-        ) : (
-          <div className="encouragement-paper">
-            <h1>TO DONE</h1>
-            <p>{approvedToday?.encouragement ?? "KEEP BUILDING. CONSISTENCY COMPOUNDS."}</p>
-            <span>{approvedToday ? "APPROVED" : "NO ACTIVE RECEIPT"}</span>
-          </div>
-        )}
-        <button className="tray-add" onClick={onAddTask}>+ TASK</button>
+      <div className="tray-column">
+        <div className="metal-tray main-tray">
+          {approvalMotion && <ApprovalMotionLayer motion={approvalMotion} />}
+          {receipt ? (
+            <ReceiptPaper receipt={receipt} editable onTask={onTask} onDragStart={onDragStart} onDropTask={onDropTask} />
+          ) : (
+            <div className="encouragement-paper">
+              <h1>TO DONE</h1>
+              <p>{latestApprovedToday?.encouragement ?? "KEEP BUILDING. CONSISTENCY COMPOUNDS."}</p>
+              <span>{latestApprovedToday ? "APPROVED" : "NO ACTIVE RECEIPT"}</span>
+            </div>
+          )}
+          <button className="tray-add" onClick={onAddTask}>+ TASK</button>
+        </div>
+        <FutureReceiptStack receipts={futureReceipts} />
+        <FiledStack receipts={latestApprovedToday ? [latestApprovedToday] : []} variant="under" emptyLabel="NO FILED RECEIPT YET" />
       </div>
       <button className="review-button" disabled={!receipt} onClick={onApprove}>REVIEW DAY <span>-&gt;</span></button>
-      <Spindle receipts={state.receipts.filter((item) => item.approvedAt)} futureReceipts={futureReceipts} />
+      <div className="archive-summary" aria-label="Archived receipts">
+        <span>ARCHIVE HOLDS</span>
+        <strong>{state.receipts.filter((item) => item.approvedAt).length}</strong>
+        <small>filed records</small>
+      </div>
     </div>
+  );
+}
+
+function FutureReceiptStack({ receipts }: { receipts: Receipt[] }) {
+  if (receipts.length === 0) return null;
+  return (
+    <div className="future-stack-zone" aria-label="Future receipt stack">
+      <span>FUTURE LISTS</span>
+      <div className="future-stack">
+        {receipts.slice(0, 3).map((receipt) => (
+          <span key={receipt.id}>{displayDate(receipt.dateKey)}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FiledStack({
+  receipts,
+  variant = "side",
+  emptyLabel,
+}: {
+  receipts: Receipt[];
+  variant?: "side" | "under";
+  emptyLabel?: string;
+}) {
+  const visible = [...receipts]
+    .sort((a, b) => (a.processedAt ?? a.approvedAt ?? a.id).localeCompare(b.processedAt ?? b.approvedAt ?? b.id))
+    .slice(variant === "under" ? -1 : -5);
+  return (
+    <aside className={`filed-stack-zone ${variant}`} aria-label="Filed approved receipts">
+      <div className="filed-stack-label">
+        <span>{variant === "under" ? "UNDER-TRAY FILED" : "FILED ARCHIVE"}</span>
+        <strong>{visible.length}</strong>
+      </div>
+      <div className="filed-stack">
+        {visible.length > 0 ? (
+          visible.map((receipt, index) => (
+            <div key={receipt.id} className="filed-sheet" style={{ "--i": index } as React.CSSProperties}>
+              <strong>TO DONE</strong>
+              <small>DAILY RECORD</small>
+              <dl>
+                <dt>DATE</dt>
+                <dd>{displayDate(receipt.dateKey)}</dd>
+                <dt>DAY</dt>
+                <dd>{weekdayForKey(receipt.dateKey)}</dd>
+                <dt>ITEMS</dt>
+                <dd>{receipt.tasks.length}</dd>
+              </dl>
+              <em
+                className={receipt.approvalKind === "automatic" ? "auto" : ""}
+                title={receipt.approvalKind === "automatic" ? "System finalized" : "User finalized"}
+              >
+                APPROVED
+              </em>
+            </div>
+          ))
+        ) : (
+          <div className="filed-empty">{emptyLabel ?? "NO APPROVED RECEIPTS"}</div>
+        )}
+      </div>
+    </aside>
   );
 }
 
@@ -602,8 +673,8 @@ function ApprovalMotionLayer({ motion }: { motion: ApprovalMotion }) {
       <span className="motion-status">
         {motion.phase === "stamp" && "STAMPING RECEIPT"}
         {motion.phase === "lift" && "LIFTING RECEIPT"}
-        {motion.phase === "travel" && "MOVING TO SPINDLE"}
-        {motion.phase === "pierce" && "FILING ON NEEDLE"}
+        {motion.phase === "slide" && "SLIDING UNDER TRAY"}
+        {motion.phase === "tuck" && "TUCKING INTO FILED STACK"}
         {motion.phase === "settle" && "ARCHIVED"}
       </span>
     </div>
@@ -674,7 +745,7 @@ function ArchiveStage({
           </div>
         )}
       </div>
-      <Spindle receipts={state.receipts.filter((item) => item.approvedAt)} />
+      <FiledStack receipts={state.receipts.filter((item) => item.approvedAt)} />
     </div>
   );
 }
@@ -1072,44 +1143,6 @@ function EyeIcon() {
       <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z" />
       <circle cx="12" cy="12" r="2.6" />
     </svg>
-  );
-}
-
-function Spindle({ receipts, futureReceipts = [] }: { receipts: Receipt[]; futureReceipts?: Receipt[] }) {
-  const visible = [...receipts].sort((a, b) => compareDateKeys(a.dateKey, b.dateKey)).slice(-5);
-  return (
-    <aside className="spindle-zone" aria-label="Approved receipt spindle">
-      <div className="spindle">
-        <div className="needle" />
-        {visible.map((receipt, index) => (
-          <div key={receipt.id} className="spindle-sheet" style={{ "--i": index } as React.CSSProperties}>
-            <strong>TO DONE</strong>
-            <small>DAILY RECORD</small>
-            <dl>
-              <dt>DATE</dt>
-              <dd>{displayDate(receipt.dateKey)}</dd>
-              <dt>DAY</dt>
-              <dd>{weekdayForKey(receipt.dateKey)}</dd>
-              <dt>ITEMS</dt>
-              <dd>{receipt.tasks.length}</dd>
-            </dl>
-            <em
-              className={receipt.approvalKind === "automatic" ? "auto" : ""}
-              title={receipt.approvalKind === "automatic" ? "System finalized" : "User finalized"}
-            >
-              APPROVED
-            </em>
-          </div>
-        ))}
-      </div>
-      {futureReceipts.length > 0 && (
-        <div className="future-stack">
-          {futureReceipts.slice(0, 3).map((receipt) => (
-            <span key={receipt.id}>{displayDate(receipt.dateKey)}</span>
-          ))}
-        </div>
-      )}
-    </aside>
   );
 }
 

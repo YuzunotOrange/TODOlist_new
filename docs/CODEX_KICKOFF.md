@@ -22,5 +22,5 @@ Implementation order:
 4. Roadmap editing, year movement, save-gated page turns.
 5. Profile/auth, timezone, profile photo, verification, sessions.
 6. Approval/rollover backend workflows and notifications.
-7. Stamp, spindle, Archive transitions, ledger page motion.
+7. Stamp, under-tray filed stack, Archive transitions, ledger page motion.
 8. Web Push/PWA and end-to-end verification.

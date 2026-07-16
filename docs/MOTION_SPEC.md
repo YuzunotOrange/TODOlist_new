@@ -16,19 +16,19 @@ Motion communicates state. Never animate before the corresponding data transitio
 1. Persist newest receipt data.
 2. Commit approval idempotently.
 3. Stamp: red for manual, orange for automatic.
-4. Move receipt or pending bundle toward spindle.
-5. Pierce it onto the needle with restrained paper flex/sway.
+4. Slide receipt or pending bundle downward from the tray.
+5. Tuck it into the visible under-tray filed stack.
 6. Settle at final archived state.
 
-On smartphone Today, move from tray to spindle after approval. Deferred automatic animation runs only on the next safe Today visit. Desktop does not move the camera.
+On smartphone Today, keep the tray in view and slide the receipt into the under-tray filed stack after approval. Deferred automatic animation runs only on the next safe Today visit. Desktop does not move the camera.
 
-If multiple receipts await animation, represent the full pending set as one compressed bundle with two or three visible paper layers and spike it once.
+If multiple receipts await animation, represent the full pending set as one compressed bundle with two or three visible paper layers and slide it into the filed stack once.
 
 ## Archive
 
-- Past selection: Month → spindle extraction → floating inspection.
+- Past selection: Month → filed stack extraction → floating inspection.
 - Future selection: Month → tray.
-- Past replacement: current receipt returns, then next exits spindle.
+- Past replacement: current receipt returns, then next exits the filed archive stack.
 - Third past selection: earliest of two returns, then third fills its position.
 - Month change: all floating receipts return, then Month rotates.
 
@@ -42,7 +42,7 @@ Save first, then animate a physical page turn. Desktop turns within a spread; sm
 
 ## Reduced motion and fallback
 
-For `prefers-reduced-motion`, remove viewpoint travel, zoom, sway, flex, simulated page turn, and spike physics. Use a short fade to the same final state.
+For `prefers-reduced-motion`, remove viewpoint travel, zoom, sway, flex, simulated page turn, and sliding stack motion. Use a short fade to the same final state.
 
 When WebGL/Three.js is unavailable or performance is insufficient, use CSS/2D static objects, transforms, and short fades. Functionality must remain complete.
 

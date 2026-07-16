@@ -1,36 +1,28 @@
-# Google Stitch prompt — TO DONE motion source states
+# Google Stitch prompt
 
-Create implementation reference screens and component states for the existing TO DONE responsive web application. Do not redesign it and do not add features, controls, screens, colors, or navigation.
+TO DONE uses a tactile physical-object design: warm gallery-white background, receipt-white thermal paper (`#fdf8f7`), ink black (`#2b2622`), image-backed brushed silver trays from `public/tray.png`, visible under-tray filed receipt stacks, subtle paper grain, realistic soft shadows, Courier Prime-style monospaced data, and compact heavy sans-serif brand headers. Manual APPROVED stamps are red. Automatic APPROVED stamps are orange. Shapes are sharp and separators are dotted. Avoid generic SaaS cards, rounded panels, gradients, glassmorphism, colorful badges, glossy 3D styling, needles, piercing, or spike metaphors.
 
-TO DONE uses a tactile physical-object design: warm gallery-white background, receipt-white thermal paper (`#fdf8f7`), ink black (`#2b2622`), brushed silver trays, a metal receipt spindle/needle, subtle paper grain, realistic soft shadows, Courier Prime-style monospaced data, and compact heavy sans-serif brand headers. Manual APPROVED stamps are red. Automatic APPROVED stamps are orange. Shapes are sharp and separators are dotted. Avoid generic SaaS cards, rounded panels, gradients, glassmorphism, colorful badges, and glossy 3D styling.
+Generate source states for these layouts:
 
-Use the supplied reference images as the exact visual family. Written specifications override image inconsistencies.
-
-Generate static key states for desktop, smartphone, and iPad. These images will be handed to Codex to implement the animations; do not invent motion-dependent features.
-
-Required states:
-
-1. Today before approval: active receipt directly editable on silver tray.
+1. Today before approval: active editable receipt on the silver tray.
 2. Manual approval impact: red physical APPROVED stamp touching receipt.
 3. Automatic approval impact: orange physical APPROVED stamp touching receipt.
 4. Receipt lifted above tray with realistic separated shadow.
-5. Receipt aligned above the metal needle immediately before piercing.
-6. Receipt settled on the spindle stack.
-7. Deferred automatic approval bundle with two or three visible offset receipt layers.
-8. Archive Month station with dial-like month sheet and selected date aligned in a thin black frame. Show task total, completed count, and receipt presence.
-9. One historical receipt removed from spindle and floating centered for read-only inspection; do not place it on the tray.
-10. Two historical receipts floating left and right for past-only multi-select.
+5. Receipt sliding downward from tray toward the visible under-tray filed stack.
+6. Receipt settled into the under-tray filed stack, with only the latest same-day approved receipt visibly peeking out.
+7. Two/three-layer pending bundle sliding into the filed stack.
+8. Archive Month-focused view with filed archive stack.
+9. One historical receipt removed from the filed archive stack and floating centered for read-only inspection; do not place it on the tray.
+10. Two historical receipts floating left/right.
 11. Future receipt raised for direct editing above the chronological tray stack, with Today remaining the highest-priority sheet.
-12. Roadmap ledger start, middle, and end page-turn states: desktop two-page spread; smartphone/iPad exactly one page.
-13. Profile Personal Registry fixed, with Preferences first peeking from the edge and then overlapping it.
-14. Reduced-motion final states using identical composition without camera travel or physical deformation.
+12. Roadmap ledger page at page-turn start, midpoint, and final state.
+13. Profile Personal Registry receipt with Preferences paper peeking behind and a modal overlay state.
+14. Reduced-motion final states for approval, archive selection, future selection, roadmap page change, and profile overlay.
 
-Responsive behavior:
+Responsive requirements:
 
 - Desktop: fixed camera, visible left sidebar with TODAY, ARCHIVE, ROADMAP, PROFILE, + TASK, APPROVE, and SIGN OUT. Objects move within a large stage.
-- Smartphone: collapsible navigation; APPROVE becomes a stamp icon. Today displays only tray and active receipt. Archive uses separate Month, tray, and spindle viewpoints. Roadmap shows one page.
-- iPad: same object separation and one-page Roadmap, with calmer, shorter viewpoint changes.
+- Smartphone: collapsible navigation; APPROVE becomes a stamp icon. Today displays tray, active receipt, future list stack, and the visible under-tray filed receipt. Archive uses Month, tray, and filed archive stack viewpoints. Roadmap shows one page.
+- iPad follows smartphone object separation with calmer motion.
 
-Keep object scale and typography readable. Do not shrink the complete desktop stage onto mobile. Keep every state visually consistent so Codex can interpolate them into motion.
-
-Also provide a compact design-token summary for colors, typography, spacing, paper shadows, tray metal, stamp ink, and object depth. Do not provide new feature proposals.
+Also provide a compact design-token summary for colors, typography, spacing, paper shadows, image-backed tray surface, CSS mask edge fades, tray drop shadow, stamp ink, filed stack depth, and object depth. Do not provide new feature proposals.
