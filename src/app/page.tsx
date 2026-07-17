@@ -1,5 +1,10 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ToDoneApp } from "@/components/ToDoneApp";
 
 export default function Home() {
-  return <ToDoneApp />;
+  return (
+    <ErrorBoundary>
+      <ToDoneApp />
+    </ErrorBoundary>
+  );
 }

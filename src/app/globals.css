@@ -12,7 +12,7 @@
   --auto: #d97920;
   --nav: #111615;
   --shadow: rgba(43, 38, 34, 0.26);
-  --mono: "Courier Prime", "Courier New", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: var(--font-courier-prime, "Courier Prime"), "Courier New", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -434,12 +434,34 @@ textarea {
   outline: 0;
 }
 
+/* ANIMATION_DETAILS §9: focus shows an ink cursor and a subtle dotted-line
+   emphasis over 100–140 ms — no heavy solid outline on the paper. */
+.task-row textarea,
+.milestone-row textarea {
+  border-bottom: 1px dotted transparent;
+  caret-color: var(--ink);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
 .task-row textarea:focus,
-.milestone-row textarea:focus,
+.milestone-row textarea:focus {
+  outline: none;
+  border-bottom-color: rgba(43, 38, 34, 0.75);
+  background-color: rgba(43, 38, 34, 0.03);
+}
+
 .profile-stage input:focus,
 .auth-receipt input:focus {
   outline: 2px solid rgba(43, 38, 34, 0.55);
   outline-offset: 0.2rem;
+}
+
+/* ANIMATION_DETAILS §9: dragged rows lift 2–4 px with a slightly stronger
+   shadow, like a sheet of paper — no elastic bounce. */
+.task-row.dragging {
+  background: var(--paper);
+  box-shadow: 0 0.25rem 0.6rem rgba(43, 38, 34, 0.2);
+  transform: translateY(-3px);
 }
 
 .task-row input[type="time"] {
